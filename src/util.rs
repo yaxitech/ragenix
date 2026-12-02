@@ -1,8 +1,7 @@
 //! Util functions
 
 use std::{
-    fs::File,
-    io,
+    fs,
     path::{Component, Path, PathBuf},
 };
 
@@ -51,10 +50,7 @@ pub(crate) fn normalize_path(path: &Path) -> PathBuf {
 
 /// Hash a file using SHA-256
 pub(crate) fn sha256<P: AsRef<Path>>(path: P) -> Result<Vec<u8>> {
-    let mut file = File::open(path)?;
-    let mut hasher = Sha256::new();
-    io::copy(&mut file, &mut hasher)?;
-    Ok(hasher.finalize().to_vec())
+    Ok(Sha256::digest(fs::read(path)?).to_vec())
 }
 
 #[cfg(test)]

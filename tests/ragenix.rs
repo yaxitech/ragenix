@@ -1,4 +1,4 @@
-use assert_cmd::{crate_name, Command};
+use assert_cmd::{pkg_name, Command};
 use color_eyre::Result;
 use copy_dir::copy_dir;
 use indoc::{formatdoc, indoc};
@@ -34,7 +34,7 @@ fn edit_no_rekey_if_unchanged() -> Result<()> {
         file_full_path.to_string_lossy()
     );
 
-    let mut cmd = Command::cargo_bin(crate_name!())?;
+    let mut cmd = Command::cargo_bin(pkg_name!())?;
     let assert = cmd
         .current_dir(&path)
         .arg("--edit")
@@ -56,7 +56,7 @@ fn edit_works() -> Result<()> {
 
     let file = "github-runner.token.age";
 
-    let mut cmd = Command::cargo_bin(crate_name!())?;
+    let mut cmd = Command::cargo_bin(pkg_name!())?;
     let assert = cmd
         .current_dir(&path)
         .arg("--edit")
@@ -89,7 +89,7 @@ fn edit_new_entry() -> Result<()> {
     let pandora = dir_path.join("pandora");
     fs::File::create(&pandora).and_then(|mut file| file.write_all(b"wurzelpfropf!"))?;
 
-    let mut cmd = Command::cargo_bin(crate_name!())?;
+    let mut cmd = Command::cargo_bin(pkg_name!())?;
     let assert = cmd
         .current_dir(dir.path())
         .arg("--edit")
@@ -127,7 +127,7 @@ fn edit_new_entry_stdin() -> Result<()> {
     let stdin_path = dir.path().join("stdin");
     fs::write(&stdin_path, plaintext)?;
 
-    let mut cmd = Command::cargo_bin(crate_name!())?;
+    let mut cmd = Command::cargo_bin(pkg_name!())?;
     let assert = cmd
         .current_dir(dir.path())
         .arg("--edit")
@@ -145,7 +145,7 @@ fn edit_new_entry_stdin() -> Result<()> {
         "AGE-SECRET-KEY-1C744H5LMUVHGVLX8HXAWA9ENXXXJ6R6F89V5AGEDXXD8GECQ624QQUXKHX\n",
     )?;
 
-    let mut cmd = Command::cargo_bin(crate_name!())?;
+    let mut cmd = Command::cargo_bin(pkg_name!())?;
     let assert = cmd
         .current_dir(dir.path())
         .arg("--identity")
@@ -169,7 +169,7 @@ fn edit_existing_entry_stdin() -> Result<()> {
     let stdin_path = path.join("stdin");
     fs::write(&stdin_path, plaintext)?;
 
-    let mut cmd = Command::cargo_bin(crate_name!())?;
+    let mut cmd = Command::cargo_bin(pkg_name!())?;
     let assert = cmd
         .current_dir(&path)
         .arg("--edit")
@@ -180,7 +180,7 @@ fn edit_existing_entry_stdin() -> Result<()> {
 
     assert.success();
 
-    let mut cmd = Command::cargo_bin(crate_name!())?;
+    let mut cmd = Command::cargo_bin(pkg_name!())?;
     let assert = cmd
         .current_dir(&path)
         .arg("--identity")
@@ -225,7 +225,7 @@ fn edit_permissions_correct() -> Result<()> {
 
     fs::File::create(&script_path).and_then(|mut f| f.write_all(script.as_bytes()))?;
 
-    let mut cmd = Command::cargo_bin(crate_name!())?;
+    let mut cmd = Command::cargo_bin(pkg_name!())?;
     let assert = cmd
         .current_dir(&path)
         .arg("--identity")
@@ -254,7 +254,7 @@ fn rekeying_works() -> Result<()> {
         .join("\n")
         + "\n";
 
-    let mut cmd = Command::cargo_bin(crate_name!())?;
+    let mut cmd = Command::cargo_bin(pkg_name!())?;
     let assert = cmd
         .current_dir(&path)
         .arg("--rekey")
@@ -275,7 +275,7 @@ fn rekeying_ignores_not_existing_files() -> Result<()> {
     let missing_file = path.join("root.passwd.age");
     fs::remove_file(&missing_file)?;
 
-    let mut cmd = Command::cargo_bin(crate_name!())?;
+    let mut cmd = Command::cargo_bin(pkg_name!())?;
     let assert = cmd
         .current_dir(&path)
         .arg("--rekey")
@@ -304,7 +304,7 @@ fn rekeying_works_default_identities() -> Result<()> {
         fs::copy(keys_dir.join(filename), ssh_dir.join(filename))?;
     }
 
-    let mut cmd = Command::cargo_bin(crate_name!())?;
+    let mut cmd = Command::cargo_bin(pkg_name!())?;
     let assert = cmd
         .current_dir(&path)
         .arg("--rekey")
@@ -323,7 +323,7 @@ fn rekeying_works_default_identities() -> Result<()> {
 fn rekeying_fails_no_given_identites() -> Result<()> {
     let (_dir, path) = copy_example_to_tmpdir()?;
 
-    let mut cmd = Command::cargo_bin(crate_name!())?;
+    let mut cmd = Command::cargo_bin(pkg_name!())?;
     let assert = cmd
         .current_dir(&path)
         .arg("--rekey")
@@ -350,7 +350,7 @@ fn rekeying_fails_no_valid_identites() -> Result<()> {
     let empty_key_2 = path.join("empty-key-2");
     fs::File::create(&empty_key_2)?;
 
-    let mut cmd = Command::cargo_bin(crate_name!())?;
+    let mut cmd = Command::cargo_bin(pkg_name!())?;
     let assert = cmd
         .current_dir(&path)
         .arg("--rekey")
@@ -369,7 +369,7 @@ fn rekeying_fails_no_valid_identites() -> Result<()> {
 
 #[test]
 fn prints_schema() -> Result<()> {
-    let mut cmd = Command::cargo_bin(crate_name!())?;
+    let mut cmd = Command::cargo_bin(pkg_name!())?;
     let assert = cmd.arg("--schema").assert();
 
     let schema = include_str!("../src/ragenix/agenix.schema.json");
@@ -386,7 +386,7 @@ fn rejects_invalid_rules() -> Result<()> {
     fs::File::create(path.join("secrets.nix"))
         .and_then(|mut f| f.write_all(r#"{ wurzel = "pfropf"; }"#.as_bytes()))?;
 
-    let mut cmd = Command::cargo_bin(crate_name!())?;
+    let mut cmd = Command::cargo_bin(pkg_name!())?;
     let assert = cmd
         .current_dir(&path)
         .arg("--edit")
@@ -415,7 +415,7 @@ fn fails_for_invalid_recipient() -> Result<()> {
     fs::File::create(dir.path().join("secrets.nix"))
         .and_then(|mut f| f.write_all(rules.as_bytes()))?;
 
-    let mut cmd = Command::cargo_bin(crate_name!())?;
+    let mut cmd = Command::cargo_bin(pkg_name!())?;
     let assert = cmd
         .current_dir(dir.path())
         .arg("--edit")
@@ -438,7 +438,7 @@ fn fails_for_invalid_recipient() -> Result<()> {
 fn pq_decrypt_works() -> Result<()> {
     let (_dir, path) = copy_example_to_tmpdir()?;
 
-    let mut cmd = Command::cargo_bin(crate_name!())?;
+    let mut cmd = Command::cargo_bin(pkg_name!())?;
     let assert = cmd
         .current_dir(&path)
         .arg("--rules")
@@ -466,7 +466,7 @@ fn pq_edit_existing_entry_stdin() -> Result<()> {
     let stdin_path = path.join("stdin");
     fs::write(&stdin_path, plaintext)?;
 
-    let mut cmd = Command::cargo_bin(crate_name!())?;
+    let mut cmd = Command::cargo_bin(pkg_name!())?;
     let assert = cmd
         .current_dir(&path)
         .arg("--rules")
@@ -479,7 +479,7 @@ fn pq_edit_existing_entry_stdin() -> Result<()> {
 
     assert.success();
 
-    let mut cmd = Command::cargo_bin(crate_name!())?;
+    let mut cmd = Command::cargo_bin(pkg_name!())?;
     let assert = cmd
         .current_dir(&path)
         .arg("--rules")
@@ -506,7 +506,7 @@ fn pq_rekeying_works() -> Result<()> {
     let file = path.join("pq.age");
     let ciphertext = fs::read(&file)?;
 
-    let mut cmd = Command::cargo_bin(crate_name!())?;
+    let mut cmd = Command::cargo_bin(pkg_name!())?;
     let assert = cmd
         .current_dir(&path)
         .arg("--rules")
@@ -521,7 +521,7 @@ fn pq_rekeying_works() -> Result<()> {
         .stdout(format!("Rekeying {}\n", file.display()));
     assert_ne!(ciphertext, fs::read(&file)?);
 
-    let mut cmd = Command::cargo_bin(crate_name!())?;
+    let mut cmd = Command::cargo_bin(pkg_name!())?;
     let assert = cmd
         .current_dir(&path)
         .arg("--rules")
