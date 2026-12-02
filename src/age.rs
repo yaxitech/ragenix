@@ -11,9 +11,9 @@ use age::{
     armor::{ArmoredReader, ArmoredWriter, Format},
     cli_common::{
         file_io::{InputReader, OutputFormat, OutputWriter},
-        StdinGuard,
+        ReadError, StdinGuard,
     },
-    decryptor::RecipientsDecryptor,
+    Decryptor,
 };
 
 use color_eyre::{
@@ -25,40 +25,35 @@ use tempfile::NamedTempFile;
 
 fn get_age_decryptor<P: AsRef<Path>>(
     path: P,
-) -> Result<RecipientsDecryptor<ArmoredReader<BufReader<InputReader>>>> {
+) -> Result<Decryptor<ArmoredReader<BufReader<InputReader>>>> {
     let s = path.as_ref().to_str().map(std::string::ToString::to_string);
     let input_reader = InputReader::new(s)?;
-    let decryptor = age::Decryptor::new(ArmoredReader::new(input_reader))?;
+    let decryptor = Decryptor::new_buffered(ArmoredReader::new(input_reader))?;
 
-    match decryptor {
-        age::Decryptor::Passphrase(_) => {
-            Err(eyre!(String::from("Agenix does not support passphrases")))
-        }
-        age::Decryptor::Recipients(decryptor) => Ok(decryptor),
+    if decryptor.is_scrypt() {
+        Err(eyre!(String::from("Agenix does not support passphrases")))
+    } else {
+        Ok(decryptor)
     }
 }
 
-/// Parses a recipient from a string.
-/// [Copied from str4d/rage (ASL-2.0)](
-/// https://github.com/str4d/rage/blob/85c0788dc511f1410b4c1811be6b8904d91f85db/rage/src/bin/rage/main.rs)
-fn parse_recipient(
-    s: &str,
-    recipients: &mut Vec<Box<dyn age::Recipient + Send>>,
-    plugin_recipients: &mut Vec<age::plugin::Recipient>,
-) -> Result<()> {
-    if let Ok(pk) = s.parse::<age::x25519::Recipient>() {
-        recipients.push(Box::new(pk));
-        Ok(())
-    } else if let Some(pk) = { s.parse::<age::ssh::Recipient>().ok().map(Box::new) } {
-        recipients.push(pk);
-        Ok(())
-    } else if let Ok(pk) = s.parse::<age::plugin::Recipient>() {
-        plugin_recipients.push(pk);
-        Ok(())
-    } else {
-        Err(eyre!("Invalid recipient: {}", s))
-            .with_suggestion(|| "Make sure you use an ssh-ed25519, ssh-rsa or an X25519 public key, alternatively install an age plugin which supports your key")
-    }
+/// Parses recipients the same way `rage` does, resolving plugins as needed.
+fn parse_recipients(public_keys: &[String]) -> Result<Vec<Box<dyn age::Recipient + Send>>> {
+    age::cli_common::read_recipients(
+        public_keys.to_vec(),
+        vec![],
+        vec![],
+        None,
+        &mut StdinGuard::new(false),
+    )
+    .map_err(|err| match err {
+        ReadError::InvalidRecipient(recipient)
+        | ReadError::InvalidRecipientEncoding { recipient, .. } => {
+            eyre!("Invalid recipient: {recipient}")
+                .with_suggestion(|| "Make sure you use a post-quantum, X25519, ssh-ed25519, or ssh-rsa public key, alternatively install an age plugin which supports your key")
+        }
+        err => err.into(),
+    })
 }
 
 /// Returns the file paths to `$HOME/.ssh/{id_rsa,id_ed25519}` if each exists
@@ -77,33 +72,6 @@ fn get_default_identity_paths() -> Result<Vec<String>> {
         .collect();
 
     Ok(filtered_paths)
-}
-
-/// Searches plugins and transforms `age::plugin::Recipient` to `age::Recipients`
-fn merge_plugin_recipients_and_recipients(
-    recipients: &mut Vec<Box<dyn age::Recipient + Send>>,
-    plugin_recipients: &[age::plugin::Recipient],
-) -> Result<()> {
-    // Get names of all required plugins from the recipients
-    let mut plugin_names = plugin_recipients
-        .iter()
-        .map(age::plugin::Recipient::plugin)
-        .collect::<Vec<_>>();
-    plugin_names.sort_unstable();
-    plugin_names.dedup();
-
-    // Add to recipients
-    for plugin_name in plugin_names {
-        recipients.push(Box::new(age::plugin::RecipientPluginV1::new(
-            plugin_name,
-            plugin_recipients,
-            // Rage allows for symmetric encryption, but this is not actually something which fits
-            // into ragenix's design
-            &Vec::<age::plugin::Identity>::new(),
-            age::cli_common::UiCallbacks,
-        )?));
-    }
-    Ok(())
 }
 
 /// Get all the identities from the given paths and the default locations.
@@ -173,24 +141,15 @@ pub(crate) fn encrypt<P: AsRef<Path>>(
         false,
     )?;
 
-    let mut recipients: Vec<Box<dyn age::Recipient + Send>> = vec![];
-    let mut plugin_recipients: Vec<age::plugin::Recipient> = vec![];
+    let recipients = parse_recipients(public_keys)?;
+    let encryptor = age::Encryptor::with_recipients(
+        recipients.iter().map(|r| r.as_ref() as &dyn age::Recipient),
+    )?;
 
-    for pubkey in public_keys {
-        parse_recipient(pubkey, &mut recipients, &mut plugin_recipients)?;
-    }
-
-    merge_plugin_recipients_and_recipients(&mut recipients, &plugin_recipients)?;
-
-    let encryptor =
-        age::Encryptor::with_recipients(recipients).ok_or(eyre!("Missing recipients"))?;
-
-    let mut output = encryptor
-        .wrap_output(
-            ArmoredWriter::wrap_output(output, Format::AsciiArmor)
-                .wrap_err("Failed to wrap output with age::ArmoredWriter")?,
-        )
-        .map_err(|err| eyre!(err))?;
+    let mut output = encryptor.wrap_output(
+        ArmoredWriter::wrap_output(output, Format::AsciiArmor)
+            .wrap_err("Failed to wrap output with age::ArmoredWriter")?,
+    )?;
 
     io::copy(&mut input, &mut output)?;
     output.finish().and_then(ArmoredWriter::finish)?;
@@ -209,12 +168,7 @@ pub(crate) fn rekey<P: AsRef<Path>>(
     identities: &[Box<dyn age::Identity>],
     public_keys: &[String],
 ) -> Result<()> {
-    let mut recipients: Vec<Box<dyn age::Recipient + Send>> = vec![];
-    let mut plugin_recipients: Vec<age::plugin::Recipient> = vec![];
-
-    for pubkey in public_keys {
-        parse_recipient(pubkey, &mut recipients, &mut plugin_recipients)?;
-    }
+    let recipients = parse_recipients(public_keys)?;
     let decryptor = get_age_decryptor(&file)?;
     decryptor
         .decrypt(identities.iter().map(|i| i.as_ref() as &dyn age::Identity))
@@ -223,18 +177,14 @@ pub(crate) fn rekey<P: AsRef<Path>>(
             // Create a temporary file to write the re-encrypted data to
             let outfile = NamedTempFile::new()?;
 
-            // Merge plugin recipients
-            merge_plugin_recipients_and_recipients(&mut recipients, &plugin_recipients)?;
-
             // Create an encryptor for the (new) recipients to encrypt the file for
-            let encryptor =
-                age::Encryptor::with_recipients(recipients).ok_or(eyre!("Missing recipients"))?;
-            let mut ciphertext_writer = encryptor
-                .wrap_output(
-                    ArmoredWriter::wrap_output(&outfile, Format::AsciiArmor)
-                        .wrap_err("Failed to wrap output with age::ArmoredWriter")?,
-                )
-                .map_err(|err| eyre!(err))?;
+            let encryptor = age::Encryptor::with_recipients(
+                recipients.iter().map(|r| r.as_ref() as &dyn age::Recipient),
+            )?;
+            let mut ciphertext_writer = encryptor.wrap_output(
+                ArmoredWriter::wrap_output(&outfile, Format::AsciiArmor)
+                    .wrap_err("Failed to wrap output with age::ArmoredWriter")?,
+            )?;
 
             // Do the re-encryption
             io::copy(&mut plaintext_reader, &mut ciphertext_writer)?;
@@ -245,4 +195,22 @@ pub(crate) fn rekey<P: AsRef<Path>>(
 
             Ok(())
         })
+}
+
+#[cfg(test)]
+mod test_get_age_decryptor {
+    use super::*;
+    use age::secrecy::SecretString;
+
+    #[test]
+    fn rejects_passphrase() -> Result<()> {
+        let file = NamedTempFile::new()?;
+        age::Encryptor::with_user_passphrase(SecretString::from("wurzelpfropf"))
+            .wrap_output(&file)?
+            .finish()?;
+
+        let err = get_age_decryptor(file.path()).map(drop).unwrap_err();
+        assert_eq!(err.to_string(), "Agenix does not support passphrases");
+        Ok(())
+    }
 }

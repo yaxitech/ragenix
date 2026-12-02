@@ -427,8 +427,115 @@ fn fails_for_invalid_recipient() -> Result<()> {
         .failure()
         .stderr(predicate::str::contains(format!("Invalid recipient: {invalid_key}")))
         .stderr(predicate::str::contains(
-            "Make sure you use an ssh-ed25519, ssh-rsa or an X25519 public key, alternatively install an age plugin which supports your key",
+            "Make sure you use a post-quantum, X25519, ssh-ed25519, or ssh-rsa public key, alternatively install an age plugin which supports your key",
         ));
+
+    Ok(())
+}
+
+#[test]
+#[cfg_attr(not(feature = "recursive-nix"), ignore)]
+fn pq_decrypt_works() -> Result<()> {
+    let (_dir, path) = copy_example_to_tmpdir()?;
+
+    let mut cmd = Command::cargo_bin(crate_name!())?;
+    let assert = cmd
+        .current_dir(&path)
+        .arg("--rules")
+        .arg("./secrets-pq.nix")
+        .arg("--identity")
+        .arg("keys/pq_key.txt")
+        .arg("--edit")
+        .arg("pq.age")
+        .env("EDITOR", "cat")
+        .assert();
+
+    assert
+        .success()
+        .stdout(predicate::str::starts_with("wurzelpfropf!\n"));
+
+    Ok(())
+}
+
+#[test]
+#[cfg_attr(not(feature = "recursive-nix"), ignore)]
+fn pq_edit_existing_entry_stdin() -> Result<()> {
+    let plaintext = "secret wurzelpfropf";
+
+    let (_dir, path) = copy_example_to_tmpdir()?;
+    let stdin_path = path.join("stdin");
+    fs::write(&stdin_path, plaintext)?;
+
+    let mut cmd = Command::cargo_bin(crate_name!())?;
+    let assert = cmd
+        .current_dir(&path)
+        .arg("--rules")
+        .arg("./secrets-pq.nix")
+        .arg("--edit")
+        .arg("pq.age")
+        .env("EDITOR", "-")
+        .pipe_stdin(stdin_path)?
+        .assert();
+
+    assert.success();
+
+    let mut cmd = Command::cargo_bin(crate_name!())?;
+    let assert = cmd
+        .current_dir(&path)
+        .arg("--rules")
+        .arg("./secrets-pq.nix")
+        .arg("--identity")
+        .arg("keys/pq_key.txt")
+        .arg("--edit")
+        .arg("pq.age")
+        .env("EDITOR", "cat")
+        .assert();
+
+    assert
+        .success()
+        .stdout(predicate::str::starts_with(plaintext));
+
+    Ok(())
+}
+
+#[test]
+#[cfg_attr(not(feature = "recursive-nix"), ignore)]
+fn pq_rekeying_works() -> Result<()> {
+    let (_dir, path) = copy_example_to_tmpdir()?;
+
+    let file = path.join("pq.age");
+    let ciphertext = fs::read(&file)?;
+
+    let mut cmd = Command::cargo_bin(crate_name!())?;
+    let assert = cmd
+        .current_dir(&path)
+        .arg("--rules")
+        .arg("./secrets-pq.nix")
+        .arg("--identity")
+        .arg("keys/pq_key.txt")
+        .arg("--rekey")
+        .assert();
+
+    assert
+        .success()
+        .stdout(format!("Rekeying {}\n", file.display()));
+    assert_ne!(ciphertext, fs::read(&file)?);
+
+    let mut cmd = Command::cargo_bin(crate_name!())?;
+    let assert = cmd
+        .current_dir(&path)
+        .arg("--rules")
+        .arg("./secrets-pq.nix")
+        .arg("--identity")
+        .arg("keys/pq_key.txt")
+        .arg("--edit")
+        .arg("pq.age")
+        .env("EDITOR", "cat")
+        .assert();
+
+    assert
+        .success()
+        .stdout(predicate::str::starts_with("wurzelpfropf!\n"));
 
     Ok(())
 }
