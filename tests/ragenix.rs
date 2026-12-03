@@ -94,7 +94,7 @@ fn edit_new_entry() -> Result<()> {
         .current_dir(dir.path())
         .arg("--edit")
         .arg("pandora.age")
-        .env("EDITOR", format!("cp {}", &pandora.display()))
+        .env("EDITOR", format!("cp {}", pandora.display()))
         .assert();
 
     assert.success().stdout("");

@@ -16,7 +16,7 @@ fn main() -> Result<()> {
         if let Err(report) = ragenix::validate_rules_file(&opts.rules) {
             eprintln!(
                 "error: secrets rules are invalid: '{}'\n{report}",
-                &opts.rules
+                opts.rules
             );
             process::exit(1);
         }
