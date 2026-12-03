@@ -2,7 +2,6 @@ use color_eyre::{
     eyre::{eyre, Result, WrapErr},
     Help, SectionExt,
 };
-use jsonschema::JSONSchema;
 use std::sync::LazyLock;
 use std::{
     fs::{self, OpenOptions},
@@ -98,20 +97,16 @@ pub(crate) fn validate_rules_file<P: AsRef<Path>>(path: P) -> Result<()> {
     }
 
     let instance = nix_rules_to_json(&path)?;
-    let compiled = JSONSchema::options()
-        .with_draft(jsonschema::Draft::Draft7)
-        .compile(&AGENIX_JSON_SCHEMA)?;
-    let result = compiled.validate(&instance);
+    let validator = jsonschema::validator_for(&AGENIX_JSON_SCHEMA)?;
+    let errors = validator
+        .iter_errors(&instance)
+        .map(|err| format!(" - {}: {err}", err.instance_path()))
+        .collect::<Vec<String>>();
 
-    if let Err(errors) = result {
-        let error_msg = errors
-            .into_iter()
-            .map(|err| format!(" - {}: {err}", err.instance_path))
-            .collect::<Vec<String>>()
-            .join("\n");
-        Err(eyre!(error_msg))
-    } else {
+    if errors.is_empty() {
         Ok(())
+    } else {
+        Err(eyre!(errors.join("\n")))
     }
 }
 
