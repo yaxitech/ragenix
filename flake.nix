@@ -147,7 +147,7 @@
 
           # Required to prevent a panic in the locale_config crate
           # https://github.com/yaxitech/ragenix/issues/76
-          ${lib.optionalString pkgs.stdenv.isDarwin ''export LANG="en_US.UTF-8"''}
+          ${lib.optionalString pkgs.stdenv.hostPlatform.isDarwin ''export LANG="en_US.UTF-8"''}
 
           files=('${self}/example/root.passwd.age' '${self}/example/github-runner.token.age')
 
