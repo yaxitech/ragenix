@@ -29,6 +29,7 @@
       defaultSystems = flake-utils.lib.defaultSystems;
       eachDefaultSystem = eachSystem defaultSystems;
       eachLinuxSystem = eachSystem (lib.filter (lib.hasSuffix "-linux") flake-utils.lib.defaultSystems);
+      mkApp = drv: flake-utils.lib.mkApp { inherit drv; } // { inherit (drv) meta; };
 
       pkgsFor = system: import nixpkgs {
         inherit system;
@@ -53,31 +54,27 @@
         packages.default = packages.${name};
 
         # `nix run`
-        apps.${name} = flake-utils.lib.mkApp {
-          drv = packages.${name};
-        };
+        apps.${name} = mkApp packages.${name};
         apps.default = apps.${name};
 
-        # Regenerate the roff and HTML manpages and commit the changes, if any
-        apps.update-manpage = flake-utils.lib.mkApp {
-          drv = pkgs.writeShellApplication {
-            name = "update-manpage";
-            runtimeInputs = with pkgs; [ ronn git ];
-            text = ''
-              ronn docs/ragenix.1.ronn
+        apps.update-manpage = mkApp (pkgs.writeShellApplication {
+          name = "update-manpage";
+          meta.description = "Regenerate the roff and HTML manpages and commit the changes, if any";
+          runtimeInputs = with pkgs; [ ronn git ];
+          text = ''
+            ronn docs/ragenix.1.ronn
 
-              git diff --quiet -- docs/ragenix.1*          || changes=1
-              git diff --staged --quiet -- docs/ragenix.1* || changes=1
+            git diff --quiet -- docs/ragenix.1*          || changes=1
+            git diff --staged --quiet -- docs/ragenix.1* || changes=1
 
-              if [[ -z "''${changes:-}" ]]; then
-                echo 'No changes to commit'
-              else
-                echo 'Committing changes'
-                git commit -m "docs: update manpage" docs/ragenix.1*
-              fi
-            '';
-          };
-        };
+            if [[ -z "''${changes:-}" ]]; then
+              echo 'No changes to commit'
+            else
+              echo 'Committing changes'
+              git commit -m "docs: update manpage" docs/ragenix.1*
+            fi
+          '';
+        });
 
         # nix `check`
         checks.clippy = pkgs.craneLib.cargoClippy {
