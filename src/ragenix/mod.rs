@@ -68,7 +68,7 @@ fn editor_hook(path: &Path, editor: &str) -> Result<()> {
             .stdout(process::Stdio::inherit())
             .stderr(process::Stdio::piped())
             .output()
-            .wrap_err_with(|| format!("Failed to spawn editor '{}'", &editor))?;
+            .wrap_err_with(|| format!("Failed to spawn editor '{editor}'"))?;
 
         if !cmd.status.success() {
             let stderr = String::from_utf8_lossy(&cmd.stderr);
